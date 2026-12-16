@@ -24,7 +24,14 @@ async def init_db():
                 role=UserRole.admin,
                 is_active=True
             )
+            user = User(
+                login="user",
+                password='user123',
+                role=UserRole.user,
+                is_active=True
+            )
             session.add(admin_user)
+            session.add(user)
             await session.commit()
             print("✅ Администратор успешно создан (Логин: admin, Пароль: admin123)")
         else:

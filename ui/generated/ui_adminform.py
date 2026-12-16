@@ -86,3 +86,13 @@ class Ui_AdminPanel(object):
         self.pushButtonRefresh.setText(QCoreApplication.translate("AdminPanel", u"\u041e\u0431\u043d\u043e\u0432\u0438\u0442\u044c \u0441\u043f\u0438\u0441\u043e\u043a", None))
     # retranslateUi
 
+if __name__ == "__main__":
+    import sys
+    from PySide6.QtWidgets import QApplication, QMainWindow
+
+    app = QApplication(sys.argv)
+    MainWindow = QMainWindow()
+    ui = Ui_AdminPanel()
+    ui.setupUi(MainWindow)
+    MainWindow.show()
+    sys.exit(app.exec())

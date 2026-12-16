@@ -23,6 +23,7 @@ class Ui_AutorizForm(object):
         if not AutorizForm.objectName():
             AutorizForm.setObjectName(u"AutorizForm")
         AutorizForm.resize(342, 383)
+
         self.widget = QWidget(AutorizForm)
         self.widget.setObjectName(u"widget")
         self.widget.setGeometry(QRect(0, 0, 341, 380))
