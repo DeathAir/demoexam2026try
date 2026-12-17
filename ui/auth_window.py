@@ -156,7 +156,8 @@ class AuthWindow(QMainWindow):
         if role == "admin":
             self.next_window = AdminWindow()
         else:
-            self.next_window = UserWindow()
+            login = self.ui.LoginLineEdit.text().strip()
+            self.next_window = UserWindow(login)
 
         self.next_window.show()
         self.close()

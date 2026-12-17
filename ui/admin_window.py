@@ -1,7 +1,8 @@
 import psycopg
 from PySide6.QtWidgets import (
     QMainWindow, QTableWidgetItem, QMessageBox,
-    QInputDialog, QAbstractItemView
+    QDialog, QFormLayout, QLineEdit, QCheckBox,
+    QDialogButtonBox, QAbstractItemView, QPushButton
 )
 from ui.generated.ui_adminform import Ui_AdminPanel
 
@@ -12,25 +13,27 @@ class AdminWindow(QMainWindow):
         self.ui = Ui_AdminPanel()
         self.ui.setupUi(self)
 
-        # Настройка таблицы
+        # Настройка таблицы: выбор строки, без прямого редактирования ячеек
         self.ui.tableWidget.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.ui.tableWidget.setSelectionBehavior(QAbstractItemView.SelectRows)
 
-        # Если в .ui ещё 4 колонки — принудительно ставим 5
         self.ui.tableWidget.setColumnCount(5)
         self.ui.tableWidget.setHorizontalHeaderLabels(
             ["id", "login", "password", "role", "status"]
         )
 
+        # Кнопка "Выйти" (добавляем программно в layout)
+        self.pushButtonLogout = QPushButton("Выйти", self)
+        self.pushButtonLogout.setObjectName("pushButtonLogout")
+        self.ui.verticalLayout.addWidget(self.pushButtonLogout)
 
         self.db = None
         self.connect_db()
 
-
         self.ui.pushButtonRefresh.clicked.connect(self.load_users)
         self.ui.pushButtonAddUser.clicked.connect(self.add_user)
-        self.ui.pushButtonEditUser.clicked.connect(self.toggle_user_status)
-
+        self.ui.pushButtonEditUser.clicked.connect(self.edit_user)
+        self.pushButtonLogout.clicked.connect(self.logout)
 
         self.load_users()
 
@@ -71,31 +74,47 @@ class AdminWindow(QMainWindow):
         if not self.db:
             return
 
-        login, ok = QInputDialog.getText(self, "Добавить", "Логин:")
-        if not ok or not login.strip():
+        dlg = QDialog(self)
+        dlg.setWindowTitle("Добавить пользователя")
+        form = QFormLayout(dlg)
+
+        login_edit = QLineEdit()
+        pass_edit = QLineEdit()
+        role_edit = QLineEdit("user")
+        active_cb = QCheckBox("Активен")
+        active_cb.setChecked(True)
+
+        form.addRow("Логин:", login_edit)
+        form.addRow("Пароль:", pass_edit)
+        form.addRow("Роль:", role_edit)
+        form.addRow(active_cb)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        form.addRow(buttons)
+
+        if dlg.exec() != QDialog.Accepted:
             return
 
-        password, ok = QInputDialog.getText(self, "Добавить", "Пароль:")
-        if not ok or not password.strip():
-            return
+        login = login_edit.text().strip()
+        password = pass_edit.text().strip()
+        role = role_edit.text().strip() or "user"
 
-        role, ok = QInputDialog.getText(
-            self, "Добавить", "Роль (например, admin/user):", text="user"
-        )
-        if not ok:
+        if not login or not password:
+            QMessageBox.warning(self, "Ошибка ввода", "Логин и пароль обязательны.")
             return
 
         try:
             with self.db.cursor() as cur:
                 cur.execute(
-                    "INSERT INTO users (login, password, role, is_active) "
-                    "VALUES (%s, %s, %s, %s)",
-                    (
-                        login.strip(),
-                        password.strip(),
-                        role.strip() or "user",
-                        "active"  # если is_active типа BOOLEAN — передавайте True
-                    )
+                    """
+                    INSERT INTO users
+                        (login, password, role, is_active, failed_attempts, created_at, updated_at)
+                    VALUES
+                        (%s, %s, %s, %s, %s, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+                    """,
+                    (login, password, role, active_cb.isChecked(), 0)
                 )
             self.db.commit()
             self.load_users()
@@ -103,7 +122,7 @@ class AdminWindow(QMainWindow):
             self.db.rollback()
             QMessageBox.warning(self, "Ошибка добавления", str(e))
 
-    def toggle_user_status(self):
+    def edit_user(self):
         if not self.db:
             return
 
@@ -112,20 +131,70 @@ class AdminWindow(QMainWindow):
             QMessageBox.information(self, "Внимание", "Выберите пользователя в таблице.")
             return
 
-        user_id = self.ui.tableWidget.item(selected_row, 0).text()
-        # Статус теперь в колонке 4 (индексация с нуля)
-        current_status = self.ui.tableWidget.item(selected_row, 4).text()
+        user_id = int(self.ui.tableWidget.item(selected_row, 0).text())
+        old_login = self.ui.tableWidget.item(selected_row, 1).text()
+        old_password = self.ui.tableWidget.item(selected_row, 2).text()
+        old_role = self.ui.tableWidget.item(selected_row, 3).text()
+        old_active = self.ui.tableWidget.item(selected_row, 4).text().strip().lower() == "true"
 
-        new_status = "blocked" if current_status == "active" else "active"
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"Редактировать пользователя (ID {user_id})")
+        form = QFormLayout(dlg)
+
+        login_edit = QLineEdit(old_login)
+        pass_edit = QLineEdit(old_password)
+        role_edit = QLineEdit(old_role)
+        active_cb = QCheckBox("Активен (разблокирован)")
+        active_cb.setChecked(old_active)
+
+        form.addRow("Логин:", login_edit)
+        form.addRow("Пароль:", pass_edit)
+        form.addRow("Роль:", role_edit)
+        form.addRow(active_cb)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept)
+        buttons.rejected.connect(dlg.reject)
+        form.addRow(buttons)
+
+        if dlg.exec() != QDialog.Accepted:
+            return
+
+        new_login = login_edit.text().strip()
+        new_password = pass_edit.text().strip()
+        new_role = role_edit.text().strip() or "user"
+        new_active = active_cb.isChecked()
+
+        if not new_login or not new_password:
+            QMessageBox.warning(self, "Ошибка ввода", "Логин и пароль обязательны.")
+            return
 
         try:
             with self.db.cursor() as cur:
                 cur.execute(
-                    "UPDATE users SET is_active = %s WHERE id = %s",
-                    (new_status, int(user_id))
+                    """
+                    UPDATE users
+                    SET login = %s,
+                        password = %s,
+                        role = %s,
+                        is_active = %s,
+                        failed_attempts = 0,
+                        updated_at = CURRENT_TIMESTAMP
+                    WHERE id = %s
+                    """,
+                    (new_login, new_password, new_role, new_active, user_id)
                 )
             self.db.commit()
             self.load_users()
         except Exception as e:
             self.db.rollback()
             QMessageBox.warning(self, "Ошибка обновления", str(e))
+
+    def logout(self):
+        # Закрываем соединение с БД и возвращаемся на окно авторизации
+        if self.db:
+            self.db.close()
+        from ui.auth_window import AuthWindow
+        self.auth_window = AuthWindow()
+        self.auth_window.show()
+        self.close()
